@@ -82,6 +82,19 @@ def load_check_report(row: dict[str, Any]) -> dict[str, Any] | None:
     return json.loads(row["check_json"])
 
 
+def store_check_report(revision_id: int, report: dict[str, Any]) -> None:
+    """把补算（或刷新）后的核查报告快照按编号写回 ``revision.check_json``。
+
+    修订提交时报告已随 ``create_revision`` 一次性写入；本函数仅供旧库
+    缺报告时按编号补算后回存，使后续查表/领单继续复用该版报告。
+    """
+    with write_lock, db_session() as conn:
+        conn.execute(
+            "UPDATE revision SET check_json = ? WHERE id = ?",
+            (json.dumps(report, ensure_ascii=False), revision_id),
+        )
+
+
 def create_revision(sheet: NormalizedSheet, analysis: Analysis) -> dict[str, Any]:
     """落库一份已通过基础可行性核查的修订，并令其成为当前编号。
 
@@ -208,7 +221,7 @@ def issue_claim(number: int, claimant: str) -> tuple[dict[str, Any] | None, bool
             "UPDATE revision SET claim_state = 'claimed', claimant = ?, claimed_at = ? WHERE id = ?",
             (claimant, claimed_at, row_dict["id"]),
         )
-        log_cursor = conn.execute(
+        conn.execute(
             """INSERT INTO claim_log (revision_number, claimant, result, detail_json, created_at)
                VALUES (?, ?, 'issued', ?, ?)""",
             (
